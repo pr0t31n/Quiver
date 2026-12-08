@@ -339,7 +339,11 @@ ZYPPER_PACKAGES = [
     "openocd",
     "wireshark", "libpcap-devel",  # BLE capture + crackle build (git fallback)
 ]
-BREW_PACKAGES  = ["hackrf", "ubertooth", "stlink", "rfidresearchgroup/proxmark3/proxmark3",
+BREW_PACKAGES  = ["hackrf", "ubertooth", "stlink",
+                  # proxmark3: RRG tap, CLI only (skip deprecated qt@5). Marked
+                  # #optional — the tap currently fails to link against Homebrew
+                  # Python on newer macOS; Linux uses apt proxmark3 instead.
+                  "rfidresearchgroup/proxmark3/proxmark3 --without-qt@5 #optional",
                   "libusb", "open-ocd",
                   "libpcap"]  # libpcap: crackle build dependency
 BREW_CASK_PACKAGES = ["segger-jlink", "gcc-arm-embedded",  # gcc-arm-embedded = arm-none-eabi-gcc
