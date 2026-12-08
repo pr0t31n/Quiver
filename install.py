@@ -149,6 +149,23 @@ def brew_install(pkg, cask=False):
         note(f"brew not found — skipping {pkg}")
         return
 
+    # owner/tap/formula → tap and (on newer Homebrew) trust the tap first, else
+    # Homebrew refuses to load it and its deps from an untrusted third-party tap.
+    if pkg.count("/") == 2:
+        tap = "/".join(pkg.split("/")[:2])
+        base = [brew_path]
+        if is_root():
+            su = get_sudo_user()
+            if su:
+                base = ["sudo", "-u", su, brew_path]
+        for sub in (["tap", tap], ["trust", "--tap", tap]):
+            try:
+                subprocess.run(base + sub, check=False,
+                               start_new_session=True,
+                               stdin=subprocess.DEVNULL)
+            except Exception:
+                pass
+
     cmd = [brew_path, "install"]
     if cask:
         cmd = [brew_path, "install", "--cask"]
