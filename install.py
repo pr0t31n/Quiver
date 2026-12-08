@@ -258,13 +258,13 @@ PIP_PACKAGES = [
     "esptool>=4.7.0",
     "mpremote>=1.22.0",
     "pyflipper>=0.2.0",
-    "flipperzero-protobuf>=0.8.0",
-    "pyhackrf>=2024.2",
+    "flipperzero-protobuf>=0.1.20221108",
+    "pyhackrf>=0.2.0",
     "bellows>=0.36.0",
     "zigpy>=0.60.0",
     "universal-silabs-flasher>=0.0.17",
     "zigpy-znp>=0.11.0",
-    "cynthion>=1.0.0",
+    "cynthion>=0.2.0",
     "apollo-fpga>=1.0.0",
     "facedancer>=3.1.2",
     "greatfet>=2021.2.1",
@@ -322,9 +322,10 @@ ZYPPER_PACKAGES = [
     "openocd",
     "wireshark", "libpcap-devel",  # BLE capture + crackle build (git fallback)
 ]
-BREW_PACKAGES  = ["hackrf", "ubertooth", "stlink", "proxmark3", "libusb", "open-ocd",
+BREW_PACKAGES  = ["hackrf", "ubertooth", "stlink", "rfidresearchgroup/proxmark3/proxmark3",
+                  "libusb", "open-ocd",
                   "libpcap"]  # libpcap: crackle build dependency
-BREW_CASKS     = ["segger-jlink", "gcc-arm-embedded",  # gcc-arm-embedded = arm-none-eabi-gcc
+BREW_CASK_PACKAGES = ["segger-jlink", "gcc-arm-embedded",  # gcc-arm-embedded = arm-none-eabi-gcc
                   "wireshark"]  # BLE capture GUI + tshark (nRF Sniffer extcap)
 
 
@@ -384,7 +385,7 @@ def install_system():
         ensure_homebrew()
         for pkg in BREW_PACKAGES:
             brew_install(pkg)
-        for cask in BREW_CASKS:
+        for cask in BREW_CASK_PACKAGES:
             brew_install(cask, cask=True)
     elif OS == "windows":
         note("Windows detected — system package installation not supported. Install tools manually.")
