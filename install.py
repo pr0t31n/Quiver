@@ -12,6 +12,7 @@ import platform
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # ANSI colours
@@ -22,6 +23,44 @@ Y  = "\033[1;33m"
 B  = "\033[1;34m"
 C  = "\033[1;36m"
 W  = "\033[0m"
+
+# ── GitHub download fallbacks (shared/pr0t31n_netfallback.py) ────────────────
+# raw.githubusercontent.com and the release-asset CDN go down (or trickle at
+# ~15 KB/s) independently of github.com.  _gh_preflight() checks them once at
+# startup; _gh_fetch() routes a download through local clones, jsDelivr, the
+# GitHub contents API and configured mirrors when they are down.  Degrades to
+# plain urllib if the Shared repo is not installed.
+def _netfb():
+    for _d in (str(Path(__file__).resolve().parent.parent / "shared"),
+               "/opt/pr0t31n/shared"):
+        if os.path.isdir(_d) and _d not in sys.path:
+            sys.path.insert(0, _d)
+    try:
+        import pr0t31n_netfallback
+        return pr0t31n_netfallback
+    except Exception:
+        return None
+
+
+def _gh_preflight() -> None:
+    _nf = _netfb()
+    if _nf is not None:
+        _nf.preflight()
+
+
+def _gh_fetch(url: str, dest, timeout: int = 120) -> bool:
+    """Download *url* to *dest* with GitHub fallbacks.  True on success."""
+    _nf = _netfb()
+    if _nf is not None:
+        return _nf.fetch(url, str(dest), timeout=timeout)
+    try:
+        import urllib.request as _ur
+        with _ur.urlopen(url, timeout=timeout) as _r, open(str(dest), "wb") as _f:
+            shutil.copyfileobj(_r, _f)
+        return True
+    except Exception:
+        return False
+
 
 def banner(msg):  print(f"\n{B}{'='*60}{W}\n{C}  {msg}{W}\n{B}{'='*60}{W}")
 def info(msg):    print(f"{G}[+]{W} {msg}")
@@ -297,13 +336,19 @@ def ensure_homebrew():
         if os.path.exists(p):
             return
     warn("Homebrew not found — installing it (needed for the board toolchains)…")
-    installer = (
-        '/bin/bash -c "$(curl -fsSL '
-        'https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
-    )
+    # Fetch the installer script with fallbacks (raw → jsDelivr → GitHub API);
+    # the script itself installs brew via git clone from github.com.
+    import tempfile
     env = dict(os.environ, NONINTERACTIVE="1")
     try:
-        subprocess.run(installer, shell=True, env=env, check=False)
+        with tempfile.TemporaryDirectory() as td:
+            script = os.path.join(td, "brew-install.sh")
+            if not _gh_fetch("https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh",
+                             script):
+                warn("Could not download the Homebrew installer from any source. "
+                     "Install it manually: https://brew.sh")
+                return
+            subprocess.run(["/bin/bash", script], env=env, check=False)
     except Exception as e:
         warn(f"Homebrew install failed ({e}). Install it manually: https://brew.sh")
 
@@ -562,6 +607,7 @@ def _check_prereqs():
 # Main
 # ---------------------------------------------------------------------------
 def main():
+    _gh_preflight()
     parser = argparse.ArgumentParser(description="Quiver installer")
     parser.add_argument("--skip-apt",    "--skip-system", dest="skip_system", action="store_true")
     parser.add_argument("--skip-pip",    action="store_true")
