@@ -248,12 +248,13 @@ def _pip_installed(pkg_spec):
         "websocket-client": "websocket",
         "pyflipper": "pyflipper",
         "flipperzero-protobuf": "flipperzero_protobuf",
-        "pyhackrf": "pyhackrf",
+        "pyhackrf": "hackrf",
         "zigpy-znp": "zigpy_znp",
         "universal-silabs-flasher": "universal_silabs_flasher",
         "apollo-fpga": "apollo_fpga",
         "pylink-square": "pylink",
         "pyocd": "pyocd",
+        "rfcat": "rflib",
     }
     mod = _IMPORT_MAP.get(name, name.replace("-", "_"))
     try:
@@ -290,7 +291,15 @@ PIP_PACKAGES = [
     "scapy>=2.5.0",
     "websocket-client>=1.6.0",
     "eventlet>=0.35.0",
+    "whad>=1.2.0",
+    "nrfutil>=7.0.0",
 ]
+
+# Packages that conflict with Debian-managed system packages (no RECORD file).
+# These need --force-reinstall --ignore-installed to override the system copy.
+_PIP_FORCE_REINSTALL = {
+    "bellows", "zigpy", "zigpy-znp", "pyhackrf", "whad", "scapy",
+}
 
 def install_pip():
     banner("Phase: pip packages")
@@ -299,9 +308,13 @@ def install_pip():
         if _pip_installed(pkg):
             info(f"  ✓ {pkg} already installed")
             continue
+        name = pkg.split(">=")[0].split("==")[0].split("<")[0].strip()
+        extra_flags = []
+        if name in _PIP_FORCE_REINSTALL:
+            extra_flags = ["--force-reinstall", "--ignore-installed"]
         info(f"pip install {pkg} …")
         try:
-            run(pip_cmd + ["install", "--break-system-packages", pkg], check=False)
+            run(pip_cmd + ["install", "--break-system-packages"] + extra_flags + [pkg], check=False)
         except Exception as exc:
             warn(f"pip install failed for {pkg}: {exc}")
 
@@ -311,11 +324,24 @@ def install_pip():
 APT_PACKAGES = [
     "stlink-tools",
     "libusb-1.0-0-dev", "libusb-dev",
-    "git", "python3-pip", "python3-dev",
+    "git", "python3-pip", "python3-dev", "python3-venv",
+    "build-essential",
     "gcc-arm-none-eabi",   # build Sniffle firmware for CC1352P-4 (PLATFORM=CC1352P_4)
     "openocd",             # open-source XDS110 flasher for the TI LaunchPads
+    "dfu-programmer",      # Atmel AVR DFU (RZUSBSTICK/Raven)
+    "dfu-util",            # generic DFU (CANable)
     "tshark", "wireshark-common",  # BLE capture (nRF Sniffer extcap) + pcap tooling
+    "tcpdump",             # packet capture
+    "aircrack-ng",         # WiFi tools (Quiver wireless device ops)
     "libpcap-dev",         # crackle build dependency (git fallback)
+    "libffi-dev",          # cffi builds
+    "libssl-dev",          # OpenSSL dev headers
+    "screen", "minicom", "picocom",  # serial terminal access
+    "jq",                  # JSON processing
+    "usbutils",            # lsusb
+    "nodejs", "npm",       # Particle CLI
+    "exfatprogs",          # exFAT tools (Rubber Ducky 3.0)
+    "dosfstools",          # FAT tools — mkfs.fat (Rubber Ducky, Cynthion)
 ]
 
 # Kali-only packages — available in Kali repos but not standard Ubuntu/Debian
@@ -451,10 +477,13 @@ def install_git():
     if not shutil.which("crackle"):
         crackle_dest = "/opt/crackle"
         git_clone_or_update("https://github.com/mikeryan/crackle", crackle_dest)
-        info("Building crackle …")
-        b = run(["make", "-C", crackle_dest], check=False)
+        info("Building crackle (CFLAGS=-Wno-error for GCC ≥14 compat) …")
+        env = dict(os.environ, CFLAGS="-Wno-error")
+        run(["make", "-C", crackle_dest, "clean"], check=False)
+        b = subprocess.run(["make", "-C", crackle_dest, f"-j{os.cpu_count() or 1}"],
+                           env=env, check=False)
         built = os.path.join(crackle_dest, "crackle")
-        if getattr(b, "returncode", 1) == 0 and os.path.isfile(built):
+        if b.returncode == 0 and os.path.isfile(built):
             run(["cp", built, "/usr/local/bin/crackle"], check=False)
             info("crackle built and installed to /usr/local/bin/crackle")
         else:
@@ -463,15 +492,17 @@ def install_git():
     else:
         info("crackle already present — skipping build.")
 
-    # WHAD — BLE attack/MITM host framework (whad-team; drives the ButteRFly-
-    # flashed nRF52840). Deliberately NOT installed into this shared interpreter:
-    # WHAD is a Linux-side tool used by the nRF52840 BLE MITM workflow, and pulling
-    # a large dependency set into the Flask interpreter risks breaking Quiver (cf.
-    # the nrfutil/click incident). Install it on the operating host with:
-    #     pip install whad         # host tools: wsniff, wanalyze, winstall
-    #     winstall --flash butterfly   # flash whad-team ButteRFly to the DK
-    info("WHAD (BLE MITM framework) is NOT auto-installed into Quiver's interpreter.")
-    info("  On the sniffing host run:  pip install whad  &&  winstall --flash butterfly")
+    # Particle CLI (for Particle Photon 2 / Argon / Boron)
+    if not shutil.which("particle"):
+        if shutil.which("npm"):
+            info("Installing Particle CLI via npm …")
+            run(["npm", "install", "-g",
+                 "--allow-scripts=core-js,protobufjs,core-js,usb,@serialport/bindings-cpp",
+                 "particle-cli"], check=False)
+        else:
+            warn("npm not found — cannot install Particle CLI")
+    else:
+        info("Particle CLI already present — skipping.")
 
 # ---------------------------------------------------------------------------
 # Service files
@@ -562,8 +593,12 @@ def install_service():
 # ---------------------------------------------------------------------------
 # Check / verify
 # ---------------------------------------------------------------------------
-VERIFY_TOOLS   = ["pm3", "hackrf_info", "ubertooth-util", "st-flash"]
-VERIFY_PYTHON  = ["flask", "flask_socketio", "paramiko", "serial", "usb", "esptool", "scapy", "websocket"]
+VERIFY_TOOLS   = ["pm3", "hackrf_info", "ubertooth-util", "st-flash", "openocd",
+                  "dfu-programmer", "dfu-util", "tshark", "tcpdump", "iw",
+                  "aircrack-ng", "arm-none-eabi-gcc", "node", "crackle", "particle"]
+VERIFY_PYTHON  = ["flask", "flask_socketio", "paramiko", "serial", "usb", "esptool",
+                  "scapy", "websocket", "hackrf", "bellows", "zigpy", "whad",
+                  "cynthion", "facedancer", "greatfet", "pyocd", "pylink", "rflib"]
 
 def run_check():
     banner("Post-install verification")

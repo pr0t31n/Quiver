@@ -22,3 +22,5 @@ pylink-square>=1.0.0
 scapy>=2.5.0
 websocket-client>=1.6.0
 eventlet>=0.35.0
+whad>=1.2.0
+nrfutil>=7.0.0
